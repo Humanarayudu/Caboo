@@ -556,20 +556,13 @@ function renderTable() {
         msg = S.drawnFrom === 'discard' ? 'Replace one of your cards with the card you took' : 'Card is face down: replace one of yours with it, or flip it and discard it';
       } else {
         msg = 'Your turn — draw from the deck or take the discard';
-        if (!S.caboCallerId && !S.canCabo) msg += ' (no Caboo in the first round)';
-      }
-      // Caboo is called while playing your turn (after drawing); it happens when the turn ends
-      if (!S.caboCallerId && S.canCabo && (S.drawn || S.pending)) {
-        if (S.caboArmed) {
-          msg += ' · 📣 Caboo will be called when your turn ends';
-          btn('📣 Caboo called ✓ (tap to undo)', () => socket.emit('cabo'), 'warn');
-        } else {
-          btn('📣 Call Caboo', () => socket.emit('cabo'), 'warn');
-        }
+        if (!S.caboCallerId && !S.firstLapDone) msg += ' (no Caboo in the first round)';
       }
     } else {
       msg = turnP ? `${turnP.name}'s turn${S.someoneDrew ? ' (holding a card)' : ''}` : '';
       if (S.caboCallerId) msg += ' · final turns!';
+      // Caboo is called AFTER you've played your turn, while the others are playing
+      if (S.canCabo) btn(caboTapActive() ? '📣 Tap again to call Caboo!' : '📣 Call Caboo', confirmCabo, 'warn');
     }
   }
   if (S.phase === 'play' && hasOpenReveal()) btn('👁 Done — flip back', flipBack, 'alt');
@@ -577,6 +570,16 @@ function renderTable() {
 
   // Log
   $('log').innerHTML = S.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
+}
+
+// Calling Caboo can't be undone, so ask for a second tap (confirm() is blocked in some browsers)
+let caboTapAt = 0;
+const caboTapActive = () => Date.now() - caboTapAt < 3000;
+function confirmCabo() {
+  if (caboTapActive()) { caboTapAt = 0; return socket.emit('cabo'); }
+  caboTapAt = Date.now();
+  render();
+  setTimeout(() => { if (S) render(); }, 3050);
 }
 
 const POWER_LABEL = { '7': 'Peek', '8': 'Peek', '9': 'Spy', '10': 'Spy', J: 'Blind swap', Q: 'Queen swap', K: 'King look' };

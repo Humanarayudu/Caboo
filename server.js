@@ -112,8 +112,8 @@ function viewFor(room, me) {
     mustGive: me.mustGive ? { toId: me.mustGive.toId } : null,
     looks: (room.looks || []).map(l => ({ byId: l.by, pid: l.pid, slot: l.slot })),
     noSnap: room.noSnap === me.id,
-    canCabo: room.caboCaller == null && firstLapDone(room),
-    caboArmed: room.caboArmed === me.id,
+    canCabo: room.phase === 'play' && room.caboCaller == null && !caboBlocked(room, me),
+    firstLapDone: firstLapDone(room),
     powerPending: room.phase === 'play' && room.players[room.turn] === me && !!room.pending,
     snap: room.snap ?{ byId: room.snap.by, count: room.snap.count, closed: room.snap.closed } : null,
     // A card drawn from the deck stays face down: the player either replaces one of
@@ -253,6 +253,15 @@ function nextActiveIndex(room, from) {
 // connected) must have finished at least one turn.
 function firstLapDone(room) {
   return room.players.every(p => (p.turnsPlayed || 0) >= 1 || !p.socketId);
+}
+
+// Why a player can't call Caboo right now (null = they can)
+function caboBlocked(room, p) {
+  if (!firstLapDone(room)) return "Caboo can't be called in the first round";
+  if (room.players[room.turn] === p) return 'Finish your turn first — call Caboo after you play';
+  if (!(p.turnsPlayed >= 1)) return 'Play a turn first';
+  if (p.mustGive || (room.snap && !room.snap.closed && room.snap.by === p.id)) return 'Finish your snap first';
+  return null;
 }
 
 function endTurn(room) {
@@ -558,13 +567,14 @@ function setupClient(socket) {
     endTurn(room); done();
   });
 
-  // Call Caboo during your turn, after drawing; it takes effect when your turn
-  // ends. Tapping again before then takes it back. Not allowed in the first round.
+  // Call Caboo AFTER playing your turn, while others are playing. Everyone else
+  // finishes their turns, and the round ends when play comes back to you.
   socket.on('cabo', () => {
-    if (!myTurn() || room.caboCaller != null) return;
-    if (!firstLapDone(room)) return fail("Caboo can't be called in the first round");
-    if (!room.drawn && !room.pending) return fail('Play your turn first — draw a card, then call Caboo');
-    room.caboArmed = room.caboArmed === me.id ? null : me.id;
+    if (!room || room.phase !== 'play' || room.caboCaller != null) return;
+    const why = caboBlocked(room, me);
+    if (why) return fail(why);
+    room.caboCaller = idx(room, me);
+    log(room, `📣 ${me.name} called CABOO! Everyone else gets one last turn.`);
     done();
   });
 
@@ -799,6 +809,7 @@ class Bot {
       return;
     }
     if (this.trySnap(room)) return;
+    if (!myTurn && this.shouldCabo(room)) return this.do('cabo');
     if (myTurn) this.takeTurn(room);
   }
 
@@ -827,7 +838,7 @@ class Bot {
   }
 
   shouldCabo(room) {
-    if (room.caboCaller != null || room.caboArmed === this.p.id || !firstLapDone(room)) return false;
+    if (room.caboCaller != null || caboBlocked(room, this.p)) return false;
     const cards = this.p.hand.filter(Boolean);
     if (!cards.every(c => this.known.has(c.id))) return false;
     const total = cards.reduce((s, c) => s + cardValue(c), 0);
@@ -843,7 +854,6 @@ class Bot {
       if (top && worst >= 0 && cardValue(top) <= 4 && cardValue(top) < worstVal - 1) return this.do('draw', { from: 'discard' });
       return this.do('draw', { from: 'deck' });
     }
-    if (this.shouldCabo(room)) this.do('cabo');
     if (room.drawnFrom === 'discard') return this.do('swap', { slot: worst });
     // Deck card is face down: swap it in blind only to get rid of a known bad card,
     // otherwise flip it (and maybe get a power).
