@@ -178,7 +178,8 @@ function snapping(room) { return !!(room.snap && !room.snap.closed); }
 // Power vs snap on the same discard: use the power → you can't snap that card
 // (room.noSnap); snap while your power is pending → the power is lost and your
 // turn ends when the snap finishes (snap.endsTurnOf).
-function resetSnap(room) { if (room.snap) clearTimeout(room.snap.timer); room.snap = null; room.noSnap = null; }
+// (also called whenever a new card lands on top of the discard pile)
+function resetSnap(room) { if (room.snap) clearTimeout(room.snap.timer); room.snap = null; room.noSnap = null; room.lastDiscardAt = Date.now(); }
 function closeSnap(room) {
   const s = room.snap;
   if (!s || s.closed) return;
@@ -791,6 +792,8 @@ function setupClient(socket) {
 // follows cards when they're swapped around.
 const BOT_NAMES = ['Robo', 'Chip', 'Byte', 'Pixel', 'Bolt', 'Sparky'];
 const UNKNOWN_EST = 6; // what an unseen card is probably worth
+const BOT_SNAP_GRACE = 5000; // ms after a discard before a computer starts its turn
+const BOT_SNAP_REACT = 2800; // ms after a discard before a computer may hit Snap
 
 class Bot {
   constructor(room) {
@@ -815,9 +818,9 @@ class Bot {
   stop() { clearTimeout(this.timer); this.timer = null; this.p = null; }
   get room() { return rooms.get(this.code); }
 
-  schedule() {
+  schedule(ms) {
     if (!this.p || this.timer) return;
-    const wait = 1100 + Math.random() * 700; // slow enough for humans to follow
+    const wait = ms || 1100 + Math.random() * 700; // slow enough for humans to follow
     this.timer = setTimeout(() => {
       this.timer = null;
       try { this.think(); } catch (e) { console.error('bot error', e); }
@@ -863,6 +866,12 @@ class Bot {
     }
     if (this.trySnap(room)) return;
     if (!myTurn && this.shouldCabo(room)) return this.do('cabo');
+    if (myTurn && !room.drawn && !room.pending) {
+      // Give people a fair chance to snap the card that just landed before the
+      // computer starts its turn (and covers it)
+      const left = BOT_SNAP_GRACE - (Date.now() - (room.lastDiscardAt || 0));
+      if (left > 0) return this.schedule(left + 100);
+    }
     if (myTurn) this.takeTurn(room);
   }
 
@@ -880,6 +889,9 @@ class Bot {
     if (room.snap || room.noSnap === me.id || idx(room, me) === room.caboCaller) return false;
     if (room.pending && (room.players[room.turn] === me || room.pending.step === 'decide')) return false;
     if (!this.snapTargets(room).length) return false;
+    // Human-like reaction time: the card has to be visible for a moment first
+    const left = BOT_SNAP_REACT - (Date.now() - (room.lastDiscardAt || 0));
+    if (left > 0) { this.schedule(left + Math.random() * 800); return true; }
     this.do('snapStart');
     return true;
   }
