@@ -149,15 +149,25 @@ socket.on('state', st => { stateQueue.push({ anims: pendingAnims, st }); pending
 async function pump() {
   if (pumping) return;
   pumping = true;
-  while (stateQueue.length) {
-    const { anims, st } = stateQueue.shift();
-    const show = S && S.phase === 'play' && document.visibilityState === 'visible';
-    if (show) for (const a of anims) if (a.type !== 'draw') await playAnim(a);
-    applyState(st);
-    if (show) for (const a of anims) if (a.type === 'draw') await playAnim(a);
+  try {
+    while (stateQueue.length) {
+      const { anims, st } = stateQueue.shift();
+      // Only animate when we're up to date: if more updates are already waiting,
+      // skip straight to them so the screen never lags behind the game.
+      const show = () => S && S.phase === 'play' && document.visibilityState === 'visible' && stateQueue.length === 0;
+      for (const a of anims) if (a.type !== 'draw' && show()) await safeAnim(a);
+      applyState(st);
+      for (const a of anims) if (a.type === 'draw' && show()) await safeAnim(a);
+    }
+  } finally {
+    pumping = false;
   }
-  pumping = false;
 }
+// An animation can never hold up the game for more than a few seconds
+const safeAnim = a => Promise.race([playAnim(a), wait(2500)]).then(cleanupFlying);
+function cleanupFlying() { if (stateQueue.length) document.querySelectorAll('.card.flying').forEach(f => f.remove()); }
+// Coming back to the tab/app: show the latest state right away
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pump(); });
 
 // ---------- Card movement animations ----------
 const MOVE_MS = 750;
