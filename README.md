@@ -21,6 +21,10 @@ Play Caboo with friends on phone or computer by sharing a 5-letter room code.
 - "🤖 Play vs computer" on the home page makes a room with one computer player; the host can add more (up to 6 players total) or remove them in the lobby.
 - Computers play by the same rules through the same actions as people, and only know cards they've actually seen.
 
+## Leaving and rejoining
+- A player who exits or loses connection keeps their seat (shown as "away"); their turns are skipped.
+- To rejoin a game in progress, join with the room code and the same name (any device).
+
 ## House rules implemented
 - Deck draws stay face down: replace one of your cards unseen, or flip it and discard it. Taking the visible top discard means swapping it in.
 - Powers trigger whenever a 7–K is discarded on your turn, whether it's the flipped drawn card or a card swapped out of your hand

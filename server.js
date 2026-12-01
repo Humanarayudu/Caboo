@@ -375,7 +375,20 @@ function setupClient(socket) {
     if (existing) { log(r, `${existing.name} reconnected.`); return attach(r, existing); }
     name = String(name || '').trim().slice(0, 16);
     if (!name) return fail('Please enter your name');
-    if (r.phase !== 'lobby') return fail('Game already in progress');
+    if (r.phase !== 'lobby') {
+      // Rejoin a game in progress (new tab, phone, browser…) by using the same
+      // name: you take back your seat, cards and score.
+      const seat = r.players.find(p => !p.isBot && !p.socketId && p.name.toLowerCase() === name.toLowerCase());
+      if (seat) {
+        seat.token = token;
+        log(r, `${seat.name} rejoined.`);
+        return attach(r, seat);
+      }
+      const away = r.players.filter(p => !p.isBot && !p.socketId).map(p => p.name);
+      return fail(away.length
+        ? `Game in progress — to rejoin, enter the exact name you played with (${away.join(', ')})`
+        : 'Game already in progress');
+    }
     if (r.players.length >= MAX_PLAYERS) return fail('Room is full');
     const p = { id: genId(), token, socketId: null, name, avatar, hand: [], score: 0, ready: false };
     r.players.push(p);
@@ -388,12 +401,13 @@ function setupClient(socket) {
     if (room.phase === 'lobby') {
       room.players = room.players.filter(p => p !== me);
       log(room, `${me.name} left.`);
-      if (room.hostId === me.id && room.players[0]) room.hostId = room.players[0].id;
-      if (room.players.length === 0) rooms.delete(room.code);
+      const human = room.players.find(p => !p.isBot);
+      if (room.hostId === me.id && human) room.hostId = human.id;
+      if (!human) { room.players.forEach(p => p.bot && p.bot.stop()); rooms.delete(room.code); }
       else broadcast(room);
     } else {
-      me.socketId = null;
-      broadcast(room);
+      log(room, `${me.name} left the game — they can rejoin with the room code and the same name.`);
+      playerGone(); // same as a disconnect: their turn is skipped until they're back
     }
     socket.leave(room.code);
     room = null; me = null;
@@ -663,8 +677,12 @@ function setupClient(socket) {
     startRound(room); done();
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', () => playerGone());
+
+  // A player left or lost connection mid-game: keep their seat for a rejoin
+  function playerGone() {
     if (!room || !me) return;
+    if (me.socketId !== socket.id) return; // they already reconnected elsewhere
     me.socketId = null;
     if (room.hostId === me.id) {
       const other = room.players.find(p => p.socketId && !p.isBot);
@@ -692,7 +710,7 @@ function setupClient(socket) {
     if (empty()) {
       setTimeout(() => { if (empty()) { rooms.delete(r.code); r.players.forEach(p => p.bot && p.bot.stop()); } }, 30 * 60 * 1000);
     }
-  });
+  }
 }
 
 // ---------- Computer players ----------
@@ -760,6 +778,7 @@ class Bot {
   think() {
     const room = this.room, me = this.p;
     if (!room || !me || !room.players.includes(me)) return;
+    if (!room.players.some(p => !p.isBot && p.socketId)) return; // pause while no person is connected
     if (room.phase === 'peek') { if (!me.ready) this.do('ready'); return; }
     if (room.phase !== 'play') return;
     if (me.mustGive) return this.do('give', { slot: this.worstSlot() });

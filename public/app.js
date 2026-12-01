@@ -393,6 +393,7 @@ function renderTable() {
     box.className = 'opp' + (S.phase === 'play' && p.id === S.turnId ? ' turn' : '') + (p.connected ? '' : ' off');
     box.innerHTML = `<div class="ophead"><span>${p.avatar} ${esc(p.name)}</span><span>
       ${p.id === S.caboCallerId ? '<span class="badge cabo">CABOO</span>' : ''}
+      ${p.connected ? '' : '<span class="badge" title="Left — turns skipped until they rejoin">away</span>'}
       ${S.phase === 'peek' ? `<span class="badge">${p.ready ? 'ready' : 'peeking'}</span>` : ''}
       <span class="badge">${p.score}</span></span></div>`;
     const hand = document.createElement('div');
