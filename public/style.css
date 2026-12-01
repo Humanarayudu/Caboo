@@ -58,6 +58,13 @@ input:focus { outline: 2px solid var(--blue); }
 .badge.cabo { background: var(--red); }
 
 .hand { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; justify-content: center; }
+/* Ping signal bars next to names */
+.sig { display: inline-flex; align-items: flex-end; gap: 1px; height: 12px; margin-left: 6px; vertical-align: middle; }
+.sig i { display: block; width: 3px; background: rgba(255,255,255,.25); border-radius: 1px; }
+.sig i:nth-child(1) { height: 4px; } .sig i:nth-child(2) { height: 6px; } .sig i:nth-child(3) { height: 9px; } .sig i:nth-child(4) { height: 12px; }
+.sig.good i.on { background: #4cd964; } .sig.ok i.on { background: #ffcc00; } .sig.bad i.on { background: #ff3b30; }
+.sig b { font-size: 9px; font-weight: 600; margin-left: 3px; opacity: .75; line-height: 1; }
+.sig.off b { color: #ff6b6b; opacity: 1; }
 .botBtn { display: block; margin: 10px auto; background: #3b6fd8; }
 .card .slotTag { position: absolute; top: 1px; left: 3px; font-size: 9px; font-weight: 800; color: #888; line-height: 1; }
 .hand.big .card .slotTag { font-size: 11px; top: 2px; left: 4px; }

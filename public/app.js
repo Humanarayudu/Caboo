@@ -102,6 +102,7 @@ socket.on('reveal', items => {
   if (items.some(i => i.sticky)) revealed = {}; // new round peek: forget old knowledge
   items.forEach(i => { revealed[i.pid + ':' + i.slot] = { card: i.card, sticky: !!i.sticky }; });
   render();
+  paintSignals();
 });
 function revealedCard(pid, slot) {
   const r = revealed[pid + ':' + slot];
@@ -112,6 +113,7 @@ function flipBack() {
   for (const k in revealed) if (!revealed[k].sticky) delete revealed[k];
   socket.emit('doneLooking'); // removes the "being looked at" stamp for everyone
   render();
+  paintSignals();
 }
 // Stamp text for a card someone else is currently looking at
 function lookStamp(pid, slot) {
@@ -168,6 +170,35 @@ const safeAnim = a => Promise.race([playAnim(a), wait(2500)]).then(cleanupFlying
 function cleanupFlying() { if (stateQueue.length) document.querySelectorAll('.card.flying').forEach(f => f.remove()); }
 // Coming back to the tab/app: show the latest state right away
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pump(); });
+
+// ---------- Ping / signal bars ----------
+// Every 3 s each client times a round trip to the server and reports it; the
+// server shares everyone's ping with the room.
+let pings = {};
+setInterval(() => {
+  if (!socket.connected) return;
+  const t0 = performance.now();
+  socket.timeout(5000).emit('ping2', err => { if (!err) socket.emit('myPing', performance.now() - t0); });
+}, 3000);
+socket.on('pings', p => { pings = p; paintSignals(); });
+socket.on('disconnect', () => { if (S) { pings[S.myId] = 'away'; paintSignals(); } });
+const sigSpan = id => `<span class="sig" data-sig="${id}"></span>`;
+function paintSignals() {
+  document.querySelectorAll('[data-sig]').forEach(el => {
+    const v = pings[el.dataset.sig];
+    let lvl, cls, tip, txt = '';
+    if (v === 'bot') { el.innerHTML = ''; el.title = 'Computer player'; return; }
+    if (v === 'away') { lvl = 0; cls = 'off'; tip = 'Disconnected'; txt = 'offline'; }
+    else if (typeof v !== 'number') { lvl = 0; cls = 'wait'; tip = 'Measuring…'; }
+    else {
+      lvl = v < 80 ? 4 : v < 150 ? 3 : v < 300 ? 2 : 1;
+      cls = lvl >= 3 ? 'good' : lvl === 2 ? 'ok' : 'bad';
+      tip = `Ping ${v} ms`; txt = `${v}ms`;
+    }
+    el.className = 'sig ' + cls; el.title = tip;
+    el.innerHTML = `<i class="${lvl >= 1 ? 'on' : ''}"></i><i class="${lvl >= 2 ? 'on' : ''}"></i><i class="${lvl >= 3 ? 'on' : ''}"></i><i class="${lvl >= 4 ? 'on' : ''}"></i><b>${txt}</b>`;
+  });
+}
 
 // ---------- Card movement animations ----------
 const MOVE_MS = 750;
@@ -247,6 +278,7 @@ function applyState(st) {
   // Snap mode comes from the server: on only while *I* own the current snap
   snapMode = st.phase === 'play' && !!st.snap && st.snap.byId === st.myId && !st.snap.closed;
   render();
+  paintSignals();
 }
 function clearSticky() { for (const k in revealed) if (revealed[k].sticky) delete revealed[k]; }
 
@@ -318,6 +350,7 @@ function tryPower() {
     sel = { own: null, opp: null };
   }
   render();
+  paintSignals();
 }
 
 $('deck').onclick = () => { if (myTurn() && !S.drawn && !S.pending) socket.emit('draw', { from: 'deck' }); };
@@ -369,7 +402,7 @@ function render() {
 function renderLobby() {
   $('lobbyCode').textContent = S.code;
   $('lobbyList').innerHTML = S.players.map(p =>
-    `<li><span style="font-size:28px">${p.avatar}</span>${esc(p.name)}${p.id === S.hostId ? ' <span class="tag">HOST</span>' : ''}${p.id === S.myId ? ' <span class="tag">YOU</span>' : ''}${p.bot ? ' <span class="tag">COMPUTER</span>' : ''}${p.bot && S.hostId === S.myId ? ` <button class="ghost small rmBot" data-id="${p.id}">✕</button>` : ''}</li>`).join('');
+    `<li><span style="font-size:28px">${p.avatar}</span>${esc(p.name)}${sigSpan(p.id)}${p.id === S.hostId ? ' <span class="tag">HOST</span>' : ''}${p.id === S.myId ? ' <span class="tag">YOU</span>' : ''}${p.bot ? ' <span class="tag">COMPUTER</span>' : ''}${p.bot && S.hostId === S.myId ? ` <button class="ghost small rmBot" data-id="${p.id}">✕</button>` : ''}</li>`).join('');
   const host = S.hostId === S.myId;
   $('lobbyList').querySelectorAll('.rmBot').forEach(b => { b.onclick = () => socket.emit('removeBot', { id: b.dataset.id }); });
   $('addBotBtn').classList.toggle('hidden', !host || S.players.length >= 6);
@@ -391,7 +424,7 @@ function renderTable() {
   S.players.filter(p => p.id !== S.myId).forEach(p => {
     const box = document.createElement('div');
     box.className = 'opp' + (S.phase === 'play' && p.id === S.turnId ? ' turn' : '') + (p.connected ? '' : ' off');
-    box.innerHTML = `<div class="ophead"><span>${p.avatar} ${esc(p.name)}</span><span>
+    box.innerHTML = `<div class="ophead"><span>${p.avatar} ${esc(p.name)}${sigSpan(p.id)}</span><span>
       ${p.id === S.caboCallerId ? '<span class="badge cabo">CABOO</span>' : ''}
       ${p.connected ? '' : '<span class="badge" title="Left — turns skipped until they rejoin">away</span>'}
       ${S.phase === 'peek' ? `<span class="badge">${p.ready ? 'ready' : 'peeking'}</span>` : ''}
@@ -429,7 +462,7 @@ function renderTable() {
   $('discard').classList.toggle('click', myTurn() && !S.drawn && !S.pending && !!S.discardTop);
 
   // My hand
-  $('meName').textContent = `${my.avatar} ${my.name} (you)`;
+  $('meName').innerHTML = `${my.avatar} ${esc(my.name)} (you)${sigSpan(my.id)}`;
   $('meScore').innerHTML = `${S.caboCallerId === S.myId ? '<span class="badge cabo">CABOO</span> ' : ''}Score: ${my.score}`;
   document.querySelector('.mine').classList.toggle('turn', S.phase === 'play' && myTurn());
   const mh = $('myHand'); mh.innerHTML = '';

@@ -677,6 +677,14 @@ function setupClient(socket) {
     startRound(room); done();
   });
 
+  // Connection quality: the client times a round trip and reports it
+  socket.on('ping2', ack => { if (typeof ack === 'function') ack(); });
+  socket.on('myPing', ms => {
+    if (!me || typeof ms !== 'number' || !isFinite(ms)) return;
+    me.ping = Math.max(0, Math.min(9999, Math.round(ms)));
+    me.pingAt = Date.now();
+  });
+
   socket.on('disconnect', () => playerGone());
 
   // A player left or lost connection mid-game: keep their seat for a rejoin
@@ -886,6 +894,18 @@ class Bot {
     skip();
   }
 }
+
+// Every few seconds, tell each room everyone's ping (a small message, not a full state)
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    const pings = {};
+    for (const p of room.players) {
+      pings[p.id] = p.isBot ? 'bot' : !p.socketId ? 'away' : (p.pingAt && now - p.pingAt < 12000) ? p.ping : null;
+    }
+    io.to(room.code).emit('pings', pings);
+  }
+}, 3000);
 
 function label(c) { return c.rank === 'JK' ? 'Joker' : `${c.rank}${c.suit}`; }
 
