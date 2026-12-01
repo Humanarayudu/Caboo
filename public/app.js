@@ -4,8 +4,11 @@ const $ = id => document.getElementById(id);
 const AVATARS = ['🦊', '🐼', '🐯', '🐸', '🦁', '🐵', '🐨', '🐙', '🦄', '🐧', '🐻', '🐶'];
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
-let token = store('caboo_token');
-if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); store('caboo_token', token); }
+// Player identity is per browser TAB (sessionStorage), so two tabs/windows on the
+// same device are two different players. It survives a refresh of that tab.
+function tabStore(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) { return null; } }
+let token = tabStore('caboo_token');
+if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); tabStore('caboo_token', token); }
 
 let avatar = store('caboo_avatar') || AVATARS[0];
 let S = null;                 // latest state from server
@@ -48,12 +51,12 @@ $('joinBtn').onclick = () => {
 
 // Auto-rejoin after refresh / reconnect
 socket.on('connect', () => {
-  const last = store('caboo_room');
+  const last = tabStore('caboo_room');
   if (last) socket.emit('join', { code: last, name: store('caboo_name') || 'Player', avatar, token });
 });
 
 socket.on('joined', ({ code }) => {
-  store('caboo_room', code);
+  tabStore('caboo_room', code);
   history.replaceState(null, '', '?room=' + code);
   $('home').classList.add('hidden');
   $('game').classList.remove('hidden');
@@ -61,7 +64,7 @@ socket.on('joined', ({ code }) => {
 socket.on('errorMsg', msg => {
   if (!$('home').classList.contains('hidden')) $('homeErr').textContent = msg;
   else toast(msg);
-  if (msg === 'Room not found') store('caboo_room', '');
+  if (msg === 'Room not found') tabStore('caboo_room', '');
 });
 
 $('restartBtn').onclick = () => {
@@ -70,7 +73,7 @@ $('restartBtn').onclick = () => {
 $('leaveBtn').onclick = () => {
   if (!confirm('Exit this room?')) return;
   socket.emit('leave');
-  store('caboo_room', '');
+  tabStore('caboo_room', '');
   S = null;
   history.replaceState(null, '', location.pathname);
   $('game').classList.add('hidden');
