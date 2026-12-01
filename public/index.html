@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Caboo - Multiplayer Card Game</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- HOME -->
+  <section id="home" class="screen">
+    <div class="panel">
+      <div class="logo">CABOO</div>
+      <h1>Let's play Caboo!</h1>
+      <p class="sub">Free Online Multiplayer Caboo Card Game</p>
+      <hr>
+      <label class="lbl">Choose your avatar</label>
+      <div id="avatars" class="avatars"></div>
+      <hr>
+      <div class="row">
+        <div class="field">
+          <label class="lbl">Name</label>
+          <input id="name" maxlength="16" placeholder="Name" autocomplete="off">
+          <button id="createBtn" class="btn">Create private room</button>
+        </div>
+        <div class="field">
+          <label class="lbl">Room Code</label>
+          <input id="code" maxlength="5" placeholder="Room Code" autocomplete="off">
+          <button id="joinBtn" class="btn">Join Game</button>
+        </div>
+      </div>
+      <button id="botBtn" class="btn botBtn">🤖 Play vs computer</button>
+      <p id="homeErr" class="err"></p>
+      <button class="link" data-rules>How to play</button>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="screen hidden">
+    <header class="bar">
+      <button id="leaveBtn" class="ghost exit">✕ Exit</button>
+      <div class="roomcode">Room <b id="roomCode"></b> <button id="shareBtn" class="ghost small">Share</button></div>
+      <div class="barRight">
+        <button id="restartBtn" class="ghost small hidden">↻ Restart</button>
+        <button class="ghost small" data-rules>Rules</button>
+      </div>
+    </header>
+
+    <div id="lobby" class="hidden">
+      <div class="panel">
+        <h2>Waiting for players…</h2>
+        <p class="sub">Share the room code <b id="lobbyCode"></b> with your friends (2–6 players).</p>
+        <ul id="lobbyList" class="plist"></ul>
+        <button id="addBotBtn" class="btn botBtn">🤖 Add computer player</button>
+        <button id="startBtn" class="btn big">Start game</button>
+        <p id="lobbyWait" class="sub"></p>
+      </div>
+    </div>
+
+    <div id="table" class="hidden">
+      <div id="opponents" class="opponents"></div>
+
+      <div class="center">
+        <div class="pile">
+          <div id="deck" class="card back"><span id="deckCount"></span></div>
+          <small>Deck</small>
+        </div>
+        <div class="pile">
+          <div id="discard" class="card"></div>
+          <small>Discard</small>
+        </div>      </div>
+
+      <div id="status" class="status"></div>
+      <div id="actions" class="actions"></div>
+
+      <div class="mine">
+        <div class="mehead"><span id="meName"></span><span id="meScore"></span></div>
+        <div class="mineRow">
+          <div id="myHand" class="hand big"></div>
+          <div id="myDrawn" class="mydrawn hidden">
+            <small>You drew</small>
+            <div id="myDrawnCard"></div>
+            <div id="myDrawnBtns" class="mydrawnBtns"></div>
+          </div>
+        </div>
+        <button id="snapBtn" class="snap">⚡ Snap</button>
+      </div>
+
+      <div id="log" class="log"></div>
+    </div>
+  </section>
+
+  <!-- ROUND RESULTS -->
+  <div id="results" class="modal hidden">
+    <div class="panel">
+      <h2 id="resTitle"></h2>
+      <div id="resBody"></div>
+      <button id="resBtn" class="btn big"></button>
+      <p id="resWait" class="sub"></p>
+    </div>
+  </div>
+
+  <!-- RULES -->
+  <div id="rules" class="modal hidden">
+    <div class="panel rules">
+      <h2>How to play Caboo</h2>
+      <p><b>Goal:</b> have the lowest total points. Game ends when someone goes over 100 — lowest score wins.</p>
+      <p><b>Start:</b> everyone gets 4 face-down cards. Memorise your bottom two, then hit Ready. The starting discard card stays face down until everyone is ready, then flips for all players at once.</p>
+      <p><b>Your turn:</b> either take the top discard (you can see it) and swap it with one of your cards, or draw from the deck. A deck card stays <b>face down</b>: replace one of your cards with it without looking, or flip it — once you've seen it you must discard it.</p>
+      <p><b>Powers:</b> whenever you discard a 7–K on your turn — a flipped drawn card <i>or</i> a card you swapped out of your hand — you get its power:</p>
+      <table>
+        <tr><td>7, 8</td><td>Peek at one of your own cards</td></tr>
+        <tr><td>9, 10</td><td>Spy on one opponent's card</td></tr>
+        <tr><td>J</td><td>Blind swap one of yours with an opponent's</td></tr>
+        <tr><td>Q</td><td>Swap with an opponent — and see the card you get</td></tr>
+        <tr><td>K</td><td>Look at one of yours and one opponent's, then choose to swap</td></tr>
+      </table>
+      <p><b>Points:</b> A = 1, 2–10 = face value, J / Q / black K = 10, <b>red K = −1</b>, <b>Joker = −2</b>.</p>
+      <p><b>Snap:</b> each new discard gives <b>one</b> snap chance — the first player to hit ⚡ Snap gets it, and nobody else can snap that card. There's no cancelling: you must snap at least one card matching the top discard (yours or an opponent's), can snap more matching cards (e.g. both of your 5s), then press Done. Play pauses while you snap (15 s limit — snap nothing and you get a penalty card). Snap an opponent's card and you give them one of yours. Wrong snap = penalty card and your snap ends.</p>
+      <p><b>Power or snap — not both:</b> if you use a card's power, you can't snap that card. If you snap while your power is waiting, you lose the power.</p>
+      <p><b>Caboo:</b> not allowed in the first round (everyone must have had one turn). Call it while playing your turn — after you draw — and it takes effect when your turn ends (tap again to undo before then). Everyone else then gets one last turn. If you're lowest you score 0, otherwise your total +10. Land exactly on 100 → back to 50.</p>
+      <button class="btn big" id="rulesClose">Got it</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- CABOO CALLED SMASH -->
+  <div id="smash" class="smash hidden">
+    <div class="smashBurst"></div>
+    <div class="smashText">CABOO!</div>
+    <div id="smashSub" class="smashSub"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
