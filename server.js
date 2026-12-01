@@ -111,6 +111,8 @@ function viewFor(room, me) {
     discardTop: room.discard.length ? (room.phase === 'peek' ? { hidden: true } : room.discard[room.discard.length - 1]) : null,
     mustGive: me.mustGive ? { toId: me.mustGive.toId } : null,
     looks: (room.looks || []).map(l => ({ byId: l.by, pid: l.pid, slot: l.slot })),
+    marks: (room.marks || []).map(m => ({ pid: m.pid, slot: m.slot })),
+    caboWhy: room.phase === 'play' ? (room.caboCaller != null ? 'Caboo has already been called' : caboBlocked(room, me)) : null,
     noSnap: room.noSnap === me.id,
     canCabo: room.phase === 'play' && room.caboCaller == null && !caboBlocked(room, me),
     firstLapDone: firstLapDone(room),
@@ -159,6 +161,7 @@ function startRound(room) {
   room.caboArmed = null;
   for (const p of room.players) { p.mustGive = null; p.turnsPlayed = 0; }
   room.turn = (room.round - 1) % room.players.length;
+  room.marks = []; room.turnNo = 0;
   room.phase = 'peek';
   log(room, `Round ${room.round} — memorise your bottom two cards!`);
   for (const p of room.players) sendPeek(room, p);
@@ -185,6 +188,12 @@ function closeSnap(room) {
 }
 
 const slotName = i => String.fromCharCode(65 + i);
+// Highlight a hand slot that just changed, so everyone can see what moved
+function mark(room, pid, slot) {
+  room.marks = (room.marks || []).filter(m => !(m.pid === pid && m.slot === slot));
+  room.marks.push({ pid, slot, t: room.turnNo || 0 });
+}
+
 function giveCard(room, giver, slot) {
   const card = giver.hand[slot];
   const target = room.players.find(p => p.id === giver.mustGive.toId);
@@ -196,6 +205,7 @@ function giveCard(room, giver, slot) {
   moveLooks(room, { pid: giver.id, slot }, { pid: target.id, slot: to });
   giver.hand[slot] = null;
   target.hand[to] = card;
+  mark(room, target.id, to);
   giver.mustGive = null;
   log(room, `${giver.name} gave ${target.name} a card (into slot ${slotName(to)}).`);
 }
@@ -207,6 +217,7 @@ function snapTimeout(room, s) {
   if (p.mustGive) giveCard(room, p, p.hand.findIndex(Boolean));
   if (s.count === 0) {
     p.hand.push(drawFromDeck(room));
+    mark(room, p.id, p.hand.length - 1);
     log(room, `⏱ ${p.name} hit Snap but snapped nothing — penalty card (slot ${slotName(p.hand.length - 1)}).`);
   } else {
     log(room, `⏱ ${p.name}'s snap is over.`);
@@ -260,6 +271,7 @@ function caboBlocked(room, p) {
   if (!firstLapDone(room)) return "Caboo can't be called in the first round";
   if (room.players[room.turn] === p) return 'Finish your turn first — call Caboo after you play';
   if (!(p.turnsPlayed >= 1)) return 'Play a turn first';
+  if (room.players[nextActiveIndex(room, idx(room, p))] !== room.players[room.turn]) return 'Call Caboo right after your turn, while the next player is playing';
   if (p.mustGive || (room.snap && !room.snap.closed && room.snap.by === p.id)) return 'Finish your snap first';
   return null;
 }
@@ -278,6 +290,8 @@ function endTurn(room) {
   room.pending = null;
   room.drawn = null;
   room.drawnFrom = null;
+  room.turnNo = (room.turnNo || 0) + 1;
+  room.marks = (room.marks || []).filter(m => m.t >= room.turnNo - 1);
   room.turn = nextActiveIndex(room, room.turn);
   if (room.caboCaller != null && room.turn === room.caboCaller) endRound(room);
 }
@@ -469,6 +483,7 @@ function setupClient(socket) {
     if (!old) return;
     anim(room, { type: 'swap', pid: me.id, slot, card: room.drawnFrom === 'discard' ? room.drawn : null, old });
     me.hand[slot] = room.drawn;
+    mark(room, me.id, slot);
     room.discard.push(old);
     resetSnap(room);
     dropLooks(room, me.id, slot);
@@ -512,6 +527,7 @@ function setupClient(socket) {
     if (t === 'peek') {
       if (!ownOk) return;
       reveal(me, [{ pid: me.id, slot: own, card: me.hand[own] }]);
+      room.looks.push({ by: me.id, pid: me.id, slot: own });
       log(room, `${me.name} peeked at one of their own cards.`);
       markUsed();
       endTurn(room);
@@ -531,7 +547,11 @@ function setupClient(socket) {
       const mine = me.hand[own];
       me.hand[own] = target.hand[opp.slot];
       target.hand[opp.slot] = mine;
-      if (t === 'queen') reveal(me, [{ pid: me.id, slot: own, card: me.hand[own] }]);
+      mark(room, me.id, own); mark(room, target.id, opp.slot);
+      if (t === 'queen') {
+        reveal(me, [{ pid: me.id, slot: own, card: me.hand[own] }]);
+        room.looks.push({ by: me.id, pid: me.id, slot: own });
+      }
       log(room, `${me.name} ${t === 'blind' ? 'blind-swapped' : 'swapped (Queen)'} a card with ${target.name}.`);
       markUsed();
       endTurn(room);
@@ -542,7 +562,7 @@ function setupClient(socket) {
         { pid: me.id, slot: own, card: me.hand[own] },
         { pid: target.id, slot: opp.slot, card: target.hand[opp.slot] },
       ]);
-      room.looks.push({ by: me.id, pid: target.id, slot: opp.slot });
+      room.looks.push({ by: me.id, pid: target.id, slot: opp.slot }, { by: me.id, pid: me.id, slot: own });
       markUsed();
       room.pending = { type: 'king', step: 'decide', own, opp };
       log(room, `${me.name} is looking at a card of theirs and one of ${target.name}'s (King).`);
@@ -560,6 +580,7 @@ function setupClient(socket) {
       const mine = me.hand[own];
       me.hand[own] = target.hand[opp.slot];
       target.hand[opp.slot] = mine;
+      mark(room, me.id, own); mark(room, target.id, opp.slot);
       log(room, `${me.name} swapped with ${target.name} (King).`);
     } else {
       log(room, `${me.name} decided not to swap.`);
@@ -628,6 +649,7 @@ function setupClient(socket) {
     if (card.rank === top.rank) {
       anim(room, { type: 'snap', pid: target.id, slot, card });
       target.hand[slot] = null;
+      mark(room, target.id, slot);
       room.discard.push(card);
       room.snap.count += 1;
       dropLooks(room, target.id, slot);
@@ -643,6 +665,7 @@ function setupClient(socket) {
     } else {
       // Wrong snap: the card stays where it is, snapper takes a penalty card
       me.hand.push(drawFromDeck(room));
+      mark(room, me.id, me.hand.length - 1);
       log(room, target === me
         ? `❌ ${me.name} snapped wrong (${label(card)}) and takes a penalty card (slot ${slotName(me.hand.length - 1)}).`
         : `❌ ${me.name} snapped ${target.name}'s card wrong (${label(card)}) and takes a penalty card (slot ${slotName(me.hand.length - 1)}).`);

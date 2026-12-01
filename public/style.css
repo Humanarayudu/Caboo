@@ -119,8 +119,27 @@ input:focus { outline: 2px solid var(--blue); }
 .snap { margin-top: 8px; background: #6a4cff; color: #fff; border: 0; border-radius: 20px; padding: 8px 18px; font-size: 15px; cursor: pointer; }
 .snap.on { background: var(--gold); color: #333; }
 .snap:disabled { opacity: .55; cursor: default; }
-.log { font-size: 12px; background: rgba(0,0,0,.25); border-radius: 8px; padding: 6px 10px; max-height: 110px; overflow-y: auto; }
-.log div { padding: 1px 0; opacity: .85; }
+/* Snap sits right of the discard pile, easy to reach */
+.snapPile { justify-content: center; }
+.snapPile .snap { margin-top: 0; width: 96px; min-height: 84px; border-radius: 14px; font-size: 16px; font-weight: 800; line-height: 1.2; padding: 6px; white-space: normal; }
+.snapPile .snap:disabled { font-size: 11px; font-weight: 600; }
+/* Caboo button: always shown, only active right after your turn */
+.caboBtn { margin-top: 8px; background: #e0a800; color: #222; border: 0; border-radius: 20px; padding: 8px 18px; font-size: 15px; font-weight: 800; cursor: pointer; }
+.caboBtn.dim { opacity: .45; filter: grayscale(.6); }
+.caboBtn.armed { background: #ff3b30; color: #fff; animation: shake .4s; }
+/* One-line latest action */
+.lastMove { text-align: center; font-size: 12px; opacity: .8; min-height: 16px; margin: 2px 0 4px; }
+/* Card powers panel (replaces the log) */
+.powers { font-size: 12px; background: rgba(0,0,0,.25); border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+.powersTitle { font-weight: 700; margin-bottom: 3px; }
+.powersTitle small { font-weight: 400; opacity: .7; }
+.pw { display: flex; gap: 8px; padding: 1px 0; }
+.pw b { min-width: 44px; color: var(--gold); }
+.pwVals { margin-top: 4px; opacity: .8; }
+.pwVals .red { color: #ff8a80; }
+/* Last moved card(s): glow until the next player's turn ends */
+.card.moved { box-shadow: 0 0 0 3px #00e5ff, 0 0 14px 2px rgba(0,229,255,.8); }
+.card.empty.moved { border-color: #00e5ff; }
 
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
 .modal .panel { max-height: 90vh; overflow-y: auto; }
@@ -161,4 +180,7 @@ input:focus { outline: 2px solid var(--blue); }
   .mineRow { gap: 10px; }
   .mydrawn { padding: 6px; max-width: 110px; }
   .mydrawn .card { width: 58px; height: 82px; font-size: 19px; }
+}
+@media (max-width: 520px) {
+  .snapPile .snap { width: 82px; min-height: 70px; font-size: 14px; }
 }

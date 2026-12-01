@@ -68,9 +68,14 @@
         <div class="pile">
           <div id="discard" class="card"></div>
           <small>Discard</small>
-        </div>      </div>
+        </div>
+        <div class="pile snapPile">
+          <button id="snapBtn" class="snap">⚡ Snap</button>
+        </div>
+      </div>
 
       <div id="status" class="status"></div>
+      <div id="lastMove" class="lastMove"></div>
       <div id="actions" class="actions"></div>
 
       <div class="mine">
@@ -83,10 +88,18 @@
             <div id="myDrawnBtns" class="mydrawnBtns"></div>
           </div>
         </div>
-        <button id="snapBtn" class="snap">⚡ Snap</button>
+        <button id="caboBtn" class="caboBtn">📣 Call Caboo</button>
       </div>
 
-      <div id="log" class="log"></div>
+      <div class="powers">
+        <div class="powersTitle">Card powers <small>(when discarded on your turn)</small></div>
+        <div class="pw"><b>7 · 8</b><span>Peek at one of your cards</span></div>
+        <div class="pw"><b>9 · 10</b><span>Spy on an opponent's card</span></div>
+        <div class="pw"><b>J</b><span>Blind swap with an opponent</span></div>
+        <div class="pw"><b>Q</b><span>Swap with an opponent and see your new card</span></div>
+        <div class="pw"><b>K</b><span>Look at one of yours + an opponent's, then choose to swap</span></div>
+        <div class="pwVals">Points: A = 1 · 2–10 = face · J, Q, black K = 10 · <span class="red">red K = −1</span> · Joker = −2</div>
+      </div>
     </div>
   </section>
 

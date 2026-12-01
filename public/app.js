@@ -116,6 +116,7 @@ function flipBack() {
   paintSignals();
 }
 // Stamp text for a card someone else is currently looking at
+const isMoved = (pid, slot) => (S.marks || []).some(m => m.pid === pid && m.slot === slot);
 function lookStamp(pid, slot) {
   const looks = (S.looks || []).filter(l => l.pid === pid && l.slot === slot && l.byId !== S.myId);
   if (!looks.length) return null;
@@ -288,7 +289,7 @@ function cardEl(card, opts = {}) {
   const d = document.createElement('div');
   if (opts.pid != null) { d.dataset.pid = opts.pid; d.dataset.slot = opts.slot; }
   if (opts.slot != null) placeSlot(d, opts.slot);
-  if (opts.empty) { d.className = 'card empty'; addSlotTag(d, opts.slot); return d; }
+  if (opts.empty) { d.className = 'card empty' + (opts.moved ? ' moved' : ''); addSlotTag(d, opts.slot); return d; }
   if (!card || card.hidden) { d.className = 'card back'; }
   else {
     d.className = 'card' + (card.red ? ' red' : '');
@@ -297,6 +298,7 @@ function cardEl(card, opts = {}) {
       : `<span>${card.rank}</span><span class="s">${card.suit}</span><span class="v">${VAL(card)}</span>`;
   }
   if (opts.peeked) d.classList.add('peeked');
+  if (opts.moved) d.classList.add('moved');
   if (opts.stamp) {
     d.classList.add('watched');
     d.appendChild(Object.assign(document.createElement('span'), { className: 'stamp', textContent: opts.stamp }));
@@ -433,10 +435,10 @@ function renderTable() {
     hand.className = 'hand' + (p.slots.length > 4 ? ' many' : '');
     const canPick = ((power && NEED[power].includes('opp')) || snapMode) && p.id !== S.caboCallerId;
     p.slots.forEach((has, i) => {
-      if (!has) return hand.appendChild(cardEl(null, { empty: true, pid: p.id, slot: i }));
+      if (!has) return hand.appendChild(cardEl(null, { empty: true, pid: p.id, slot: i, moved: isMoved(p.id, i) }));
       const rc = revealedCard(p.id, i);
       hand.appendChild(cardEl(rc, {
-        pid: p.id, slot: i, stamp: lookStamp(p.id, i),
+        pid: p.id, slot: i, stamp: lookStamp(p.id, i), moved: isMoved(p.id, i),
         peeked: !!rc, selectable: canPick,
         chosen: sel.opp && sel.opp.pid === p.id && sel.opp.slot === i,
         onClick: canPick ? () => clickOpp(p.id, i) : null,
@@ -469,10 +471,10 @@ function renderTable() {
   mh.className = 'hand big' + (my.slots.length > 4 ? ' many' : '');
   const canOwn = !!S.mustGive || snapMode || (myTurn() && S.drawn && !S.pending) || (power && NEED[power].includes('own'));
   my.slots.forEach((has, i) => {
-    if (!has) return mh.appendChild(cardEl(null, { empty: true, pid: S.myId, slot: i }));
+    if (!has) return mh.appendChild(cardEl(null, { empty: true, pid: S.myId, slot: i, moved: isMoved(S.myId, i) }));
     const rc = revealedCard(S.myId, i);
     mh.appendChild(cardEl(rc, {
-      pid: S.myId, slot: i, stamp: lookStamp(S.myId, i),
+      pid: S.myId, slot: i, stamp: lookStamp(S.myId, i), moved: isMoved(S.myId, i),
       peeked: !!rc, selectable: canOwn, chosen: sel.own === i,
       onClick: canOwn ? () => clickOwn(i) : null,
     }));
@@ -521,6 +523,17 @@ function renderTable() {
     sb.textContent = '⚡ Snap';
   }
 
+  // Caboo button: always visible during play; only works right after your
+  // turn while the next player is playing (server sends the reason otherwise)
+  const cb = $('caboBtn');
+  cb.classList.toggle('hidden', S.phase !== 'play');
+  const armed = S.canCabo && caboTapActive();
+  cb.textContent = S.caboCallerId ? (S.caboCallerId === S.myId ? '📣 You called Caboo' : '📣 Caboo called')
+    : armed ? '📣 Tap again to call Caboo!' : '📣 Call Caboo';
+  cb.classList.toggle('dim', !S.canCabo);
+  cb.classList.toggle('armed', armed);
+  cb.title = S.canCabo ? 'Call Caboo now' : (S.caboWhy || '');
+
   // Status + actions
   $('actions').innerHTML = '';
   let msg = '';
@@ -561,16 +574,20 @@ function renderTable() {
     } else {
       msg = turnP ? `${turnP.name}'s turn${S.someoneDrew ? ' (holding a card)' : ''}` : '';
       if (S.caboCallerId) msg += ' · final turns!';
-      // Caboo is called AFTER you've played your turn, while the others are playing
-      if (S.canCabo) btn(caboTapActive() ? '📣 Tap again to call Caboo!' : '📣 Call Caboo', confirmCabo, 'warn');
     }
   }
   if (S.phase === 'play' && hasOpenReveal()) btn('👁 Done — flip back', flipBack, 'alt');
   $('status').textContent = msg;
 
-  // Log
-  $('log').innerHTML = S.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
+  // Latest action (one line)
+  $('lastMove').textContent = S.phase === 'play' && S.log.length ? S.log[S.log.length - 1] : '';
 }
+
+$('caboBtn').onclick = () => {
+  if (!S || S.phase !== 'play') return;
+  if (!S.canCabo) return toast(S.caboWhy || "You can't call Caboo now");
+  confirmCabo();
+};
 
 // Calling Caboo can't be undone, so ask for a second tap (confirm() is blocked in some browsers)
 let caboTapAt = 0;
