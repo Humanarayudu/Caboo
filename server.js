@@ -25,9 +25,10 @@ function shuffle(a) {
   return a;
 }
 
+let cardIdSeq = 0;
 function makeDeck() {
   const d = [];
-  let id = 0;
+  let id = cardIdSeq; cardIdSeq += 54;
   for (const s of SUITS) for (const r of RANKS) d.push({ id: id++, rank: r, suit: s, red: s === '♥' || s === '♦' });
   d.push({ id: id++, rank: 'JK', suit: '★', red: false });
   d.push({ id: id++, rank: 'JK', suit: '★', red: true });
@@ -69,15 +70,13 @@ function log(room, msg) {
   if (room.log.length > 40) room.log.shift();
 }
 
+// The deck never runs out: when it's empty a fresh shuffled deck is added
 function drawFromDeck(room) {
   if (room.deck.length === 0) {
-    const top = room.discard.pop();
-    room.deck = shuffle(room.discard);
-    room.discard = top ? [top] : [];
-    for (const p of room.players) if (p.bot) for (const c of room.deck) p.bot.known.delete(c.id);
-    log(room, 'Deck reshuffled from discard pile.');
+    room.deck = makeDeck();
+    log(room, '🃏 New deck shuffled in.');
   }
-  return room.deck.pop() || null;
+  return room.deck.pop();
 }
 
 // A hand position sent by a client must be a real index into that hand
@@ -217,6 +216,7 @@ function snapTimeout(room, s) {
   const p = room.players.find(x => x.id === s.by);
   if (!p) return closeSnap(room);
   if (p.mustGive) giveCard(room, p, p.hand.findIndex(Boolean));
+  if (checkOutOfCards(room)) return broadcast(room);
   if (s.count === 0) {
     const pen = drawFromDeck(room);
     if (pen) { p.hand.push(pen); mark(room, p.id, p.hand.length - 1); }
@@ -293,6 +293,17 @@ function endTurn(room) {
   if (room.caboCaller != null && room.turn === room.caboCaller) endRound(room);
 }
 
+// Anyone left with no cards (after snapping / giving) wins the round on the spot
+function checkOutOfCards(room) {
+  if (room.phase !== 'play' || room.players.some(p => p.mustGive)) return false;
+  const out = room.players.filter(p => !p.hand.some(Boolean));
+  if (!out.length) return false;
+  room.outWinners = out.map(p => p.id);
+  log(room, `🏆 ${out.map(p => p.name).join(' & ')} ${out.length > 1 ? 'are' : 'is'} out of cards and ${out.length > 1 ? 'win' : 'wins'} the round!`);
+  endRound(room);
+  return true;
+}
+
 function endRound(room) {
   resetSnap(room);
   for (const p of room.players) p.mustGive = null;
@@ -301,8 +312,8 @@ function endRound(room) {
   const min = Math.min(...totals);
   const results = room.players.map((p, i) => {
     let added = totals[i];
-    let note = '';
-    if (i === room.caboCaller) {
+    let note = (room.outWinners || []).includes(p.id) ? '🏆 Out of cards — wins the round!' : '';
+    if (i === room.caboCaller && !(room.outWinners || []).includes(p.id)) {
       if (totals[i] <= min) { added = 0; note = 'Called Caboo and won — 0 points!'; }
       else { added = totals[i] + 10; note = 'Called Caboo but was not lowest — +10 penalty'; }
     }
@@ -320,6 +331,7 @@ function endRound(room) {
     log(room, `Round ${room.round} finished.`);
   }
   room.results = results;
+  room.outWinners = null;
 }
 
 function validOpp(room, me, opp) {
@@ -668,12 +680,14 @@ function setupClient(socket) {
       dropLooks(room, target.id, slot);
       if (target === me) {
         log(room, `⚡ ${me.name} snapped a ${label(card)} (slot ${slotName(slot)})!`);
+        if (checkOutOfCards(room)) return done();
       } else {
         log(room, `⚡ ${me.name} snapped ${target.name}'s ${label(card)} (slot ${slotName(slot)})!`);
         if (me.hand.some(Boolean)) {
           me.mustGive = { toId: target.id, slot };
           log(room, `${me.name} must give ${target.name} one of their cards.`);
         }
+        if (checkOutOfCards(room)) return done();
       }
     } else {
       // Wrong snap: the card stays where it is, snapper takes a penalty card
@@ -699,6 +713,7 @@ function setupClient(socket) {
   on('give', ({ slot }) => {
     if (!room || room.phase !== 'play' || !me.mustGive || !okSlot(me.hand, slot) || !me.hand[slot]) return;
     giveCard(room, me, slot);
+    checkOutOfCards(room);
     done();
   });
 
@@ -748,6 +763,7 @@ function setupClient(socket) {
     if (room.snap && room.snap.by === me.id && !room.snap.closed) {
       me.mustGive = null;
       closeSnap(room);
+      checkOutOfCards(room);
     }
     // If the disconnected player was holding up the turn, move on
     if (room.phase === 'play' && room.players[room.turn] === me && room.caboCaller !== room.turn) {
@@ -955,5 +971,8 @@ setInterval(() => {
 }, 3000);
 
 function label(c) { return c.rank === 'JK' ? 'Joker' : `${c.rank}${c.suit}`; }
+
+// Test hook (only when CABOO_TEST is set): lets a script set up exact game situations
+if (process.env.CABOO_TEST) global.__caboo = { rooms, setupClient, Bot, makeDeck };
 
 server.listen(PORT, () => console.log(`Caboo running on http://localhost:${PORT}`));

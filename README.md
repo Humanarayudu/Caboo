@@ -33,6 +33,8 @@ Play Caboo with friends on phone or computer by sharing a 5-letter room code.
 - Starting discard is face down during the peek; it flips for everyone when all are ready
 - One snap per discard: first to hit Snap owns it (no cancel), must snap ≥1 matching card (yours or an opponent's), may snap more, then Done; play pauses meanwhile (15 s limit)
 - Snap an opponent's card → give them one of yours; wrong snap = penalty card and the snap ends
+- Out of cards (e.g. by snapping) → you win the round on the spot
+- The deck never runs out: a fresh shuffled deck is added when it's empty
 - Power or snap, not both: use a card's power → you can't snap that card; snap while your power is pending → power lost
 - Caboo: not in the first round of turns; called after playing your turn, while others are playing; everyone else finishes one last turn and the round ends when play returns to the caller
 - Caboo caller: 0 if lowest (ties count), else total +10; caller's hand is locked
