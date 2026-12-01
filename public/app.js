@@ -149,23 +149,37 @@ function trackMoves(a) {
 let pendingAnims = [], stateQueue = [], pumping = false;
 socket.on('anim', a => { pendingAnims.push(a); trackMoves(a); });
 socket.on('state', st => { stateQueue.push({ anims: pendingAnims, st }); pendingAnims = []; pump(); });
+let pumpGen = 0, pumpStart = 0, pumpCurrent = null;
 async function pump() {
   if (pumping) return;
-  pumping = true;
+  pumping = true; pumpStart = Date.now();
+  const gen = ++pumpGen;
   try {
-    while (stateQueue.length) {
+    while (stateQueue.length && gen === pumpGen) {
       const { anims, st } = stateQueue.shift();
+      pumpCurrent = st;
       // Only animate when we're up to date: if more updates are already waiting,
       // skip straight to them so the screen never lags behind the game.
-      const show = () => S && S.phase === 'play' && document.visibilityState === 'visible' && stateQueue.length === 0;
+      const show = () => gen === pumpGen && S && S.phase === 'play' && document.visibilityState === 'visible' && stateQueue.length === 0;
       for (const a of anims) if (a.type !== 'draw' && show()) await safeAnim(a);
+      if (gen !== pumpGen) return; // the watchdog took over
       applyState(st);
       for (const a of anims) if (a.type === 'draw' && show()) await safeAnim(a);
     }
   } finally {
-    pumping = false;
+    if (gen === pumpGen) pumping = false;
   }
 }
+// Watchdog: if the screen is ever held up for more than 6 s, jump to the latest state
+setInterval(() => {
+  if (!pumping || Date.now() - pumpStart < 6000) return;
+  pumpGen++; pumping = false;
+  document.querySelectorAll('.card.flying').forEach(f => f.remove());
+  document.querySelectorAll('[style*="visibility: hidden"]').forEach(el => { el.style.visibility = ''; });
+  const latest = stateQueue.length ? stateQueue[stateQueue.length - 1].st : pumpCurrent;
+  stateQueue = [];
+  if (latest && latest !== S) applyState(latest);
+}, 2000);
 // An animation can never hold up the game for more than a few seconds
 const safeAnim = a => Promise.race([playAnim(a), wait(2500)]).then(cleanupFlying);
 function cleanupFlying() { if (stateQueue.length) document.querySelectorAll('.card.flying').forEach(f => f.remove()); }
@@ -556,20 +570,9 @@ function renderTable() {
         msg = 'King: swap these two cards?';
         btn('Swap', () => socket.emit('kingDecide', { swap: true }));
         btn("Don't swap", () => socket.emit('kingDecide', { swap: false }), 'alt');
-      } else if (S.pending) {
-        msg = {
-          peek: 'Peek: tap one of your cards',
-          spy: "Spy: tap an opponent's card",
-          blind: "Jack: tap one of yours and an opponent's to blind swap",
-          queen: "Queen: tap one of yours and an opponent's to swap (you'll see the new card)",
-          king: "King: tap one of yours and an opponent's to look at both",
-        }[S.pending.type];
-        btn('Skip power', () => socket.emit('skipPower'), 'alt');
-      } else if (S.drawn) {
-        msg = S.drawnFrom === 'discard' ? 'Replace one of your cards with the card you took' : 'Card is face down: replace one of yours with it, or flip it and discard it';
       } else {
-        msg = 'Your turn — draw from the deck or take the discard';
-        if (!S.caboCallerId && !S.firstLapDone) msg += ' (no Caboo in the first round)';
+        msg = 'Your turn';
+        if (S.pending) btn('Skip power', () => socket.emit('skipPower'), 'alt');
       }
     } else {
       msg = turnP ? `${turnP.name}'s turn${S.someoneDrew ? ' (holding a card)' : ''}` : '';
@@ -578,6 +581,17 @@ function renderTable() {
   }
   if (S.phase === 'play' && hasOpenReveal()) btn('👁 Done — flip back', flipBack, 'alt');
   $('status').textContent = msg;
+
+  // Power card just discarded: one line at the bottom saying what it does
+  const ph = $('powerHint');
+  const pc = S.phase === 'play' && S.pending && S.pending.step !== 'decide' ? S.discardTop : null;
+  if (pc && POWER_INFO[S.pending.type]) {
+    const who = myTurn() ? 'Your' : (turnP ? turnP.name + "'s" : 'Their');
+    ph.textContent = `🔮 ${who} ${label(pc)} — ${POWER_INFO[S.pending.type]}`;
+    ph.classList.remove('hidden');
+  } else if (S.phase === 'play' && kingDecide) {
+    ph.textContent = '🔮 King — swap these two cards?'; ph.classList.remove('hidden');
+  } else ph.classList.add('hidden');
 
   // Latest action (one line)
   $('lastMove').textContent = S.phase === 'play' && S.log.length ? S.log[S.log.length - 1] : '';
@@ -599,6 +613,13 @@ function confirmCabo() {
   setTimeout(() => { if (S) render(); }, 3050);
 }
 
+const POWER_INFO = {
+  peek: 'peek at one of your own cards',
+  spy: "spy on one opponent's card",
+  blind: "blind swap one of yours with an opponent's",
+  queen: "swap with an opponent and see your new card",
+  king: "look at one of yours and an opponent's, then choose to swap",
+};
 const POWER_LABEL = { '7': 'Peek', '8': 'Peek', '9': 'Spy', '10': 'Spy', J: 'Blind swap', Q: 'Queen swap', K: 'King look' };
 function label(c) { return !c ? '' : c.rank === 'JK' ? 'Joker' : c.rank + c.suit; }
 function esc(s) { return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }

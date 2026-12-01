@@ -77,8 +77,11 @@ function drawFromDeck(room) {
     for (const p of room.players) if (p.bot) for (const c of room.deck) p.bot.known.delete(c.id);
     log(room, 'Deck reshuffled from discard pile.');
   }
-  return room.deck.pop();
+  return room.deck.pop() || null;
 }
+
+// A hand position sent by a client must be a real index into that hand
+const okSlot = (hand, s) => Number.isInteger(s) && s >= 0 && s < hand.length;
 
 function playerByToken(room, token) { return room.players.find(p => p.token === token); }
 function idx(room, p) { return room.players.indexOf(p); }
@@ -158,7 +161,6 @@ function startRound(room) {
   room.discard.push(drawFromDeck(room));
   resetSnap(room);
   room.looks = [];
-  room.caboArmed = null;
   for (const p of room.players) { p.mustGive = null; p.turnsPlayed = 0; }
   room.turn = (room.round - 1) % room.players.length;
   room.marks = []; room.turnNo = 0;
@@ -216,9 +218,9 @@ function snapTimeout(room, s) {
   if (!p) return closeSnap(room);
   if (p.mustGive) giveCard(room, p, p.hand.findIndex(Boolean));
   if (s.count === 0) {
-    p.hand.push(drawFromDeck(room));
-    mark(room, p.id, p.hand.length - 1);
-    log(room, `⏱ ${p.name} hit Snap but snapped nothing — penalty card (slot ${slotName(p.hand.length - 1)}).`);
+    const pen = drawFromDeck(room);
+    if (pen) { p.hand.push(pen); mark(room, p.id, p.hand.length - 1); }
+    log(room, `⏱ ${p.name} hit Snap but snapped nothing — ${pen ? `penalty card (slot ${slotName(p.hand.length - 1)})` : 'no cards left for a penalty'}.`);
   } else {
     log(room, `⏱ ${p.name}'s snap is over.`);
   }
@@ -243,6 +245,7 @@ function beginPlay(room) {
   resetSnap(room);
   const top = room.discard[room.discard.length - 1];
   if (top) log(room, `Starting card flipped: ${label(top)} — snap if you can!`);
+  if (!room.players[room.turn].socketId) room.turn = nextActiveIndex(room, room.turn);
   log(room, `${room.players[room.turn].name} goes first.`);
 }
 
@@ -280,13 +283,7 @@ function endTurn(room) {
   const cur = room.players[room.turn];
   if (cur) {
     cur.turnsPlayed = (cur.turnsPlayed || 0) + 1;
-    // Caboo is called after playing your turn: it takes effect as the turn ends
-    if (room.caboArmed === cur.id && room.caboCaller == null) {
-      room.caboCaller = room.turn;
-      log(room, `📣 ${cur.name} called CABOO! Everyone else gets one last turn.`);
-    }
   }
-  room.caboArmed = null;
   room.pending = null;
   room.drawn = null;
   room.drawnFrom = null;
@@ -297,6 +294,8 @@ function endTurn(room) {
 }
 
 function endRound(room) {
+  resetSnap(room);
+  for (const p of room.players) p.mustGive = null;
   room.phase = 'roundEnd';
   const totals = room.players.map(p => p.hand.filter(Boolean).reduce((s, c) => s + cardValue(c), 0));
   const min = Math.min(...totals);
@@ -328,7 +327,7 @@ function validOpp(room, me, opp) {
   const target = room.players.find(p => p.id === opp.pid);
   if (!target || target === me) return null;
   if (idx(room, target) === room.caboCaller) return null; // caller's hand is locked
-  if (!target.hand[opp.slot]) return null;
+  if (!okSlot(target.hand, opp.slot) || !target.hand[opp.slot]) return null;
   return target;
 }
 
@@ -341,11 +340,18 @@ function setupClient(socket) {
   let me = null;
 
   const fail = msg => socket.emit('errorMsg', msg);
+  // Register a handler whose payload is always an object and whose errors are contained
+  const on = (ev, fn) => socket.on(ev, d => {
+    try { fn(d && typeof d === 'object' ? d : {}); }
+    catch (e) { console.error(`handler ${ev} failed:`, e); }
+  });
   const done = () => broadcast(room);
 
   function attach(r, p) {
     room = r; me = p;
     p.socketId = socket.id;
+    const host = r.players.find(x => x.id === r.hostId);
+    if (!p.isBot && (!host || !host.socketId)) r.hostId = p.id;
     socket.join(r.code);
     socket.emit('joined', { code: r.code });
     if (r.phase === 'peek' && !p.ready) sendPeek(r, p);
@@ -357,7 +363,7 @@ function setupClient(socket) {
     broadcast(r);
   }
 
-  socket.on('create', ({ name, avatar, token, vsBot }) => {
+  on('create', ({ name, avatar, token, vsBot }) => {
     name = String(name || '').trim().slice(0, 16);
     if (!name) return fail('Please enter your name');
     const code = genCode();
@@ -375,12 +381,12 @@ function setupClient(socket) {
   });
 
   // Host adds / removes computer players in the lobby
-  socket.on('addBot', () => {
+  on('addBot', () => {
     if (!room || me.id !== room.hostId || room.phase !== 'lobby') return;
     if (room.players.length >= MAX_PLAYERS) return fail('Room is full');
     new Bot(room);
   });
-  socket.on('removeBot', ({ id }) => {
+  on('removeBot', ({ id }) => {
     if (!room || me.id !== room.hostId || room.phase !== 'lobby') return;
     const b = room.players.find(p => p.id === id && p.isBot);
     if (!b) return;
@@ -390,7 +396,7 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('join', ({ code, name, avatar, token }) => {
+  on('join', ({ code, name, avatar, token }) => {
     code = String(code || '').trim().toUpperCase();
     const r = rooms.get(code);
     if (!r) return fail('Room not found');
@@ -419,7 +425,7 @@ function setupClient(socket) {
     attach(r, p);
   });
 
-  socket.on('leave', () => {
+  on('leave', () => {
     if (!room) return;
     if (room.phase === 'lobby') {
       room.players = room.players.filter(p => p !== me);
@@ -436,14 +442,14 @@ function setupClient(socket) {
     room = null; me = null;
   });
 
-  socket.on('start', () => {
+  on('start', () => {
     if (!room || me.id !== room.hostId) return;
     if (room.phase !== 'lobby') return;
     if (room.players.length < 2) return fail('Need at least 2 players');
     startRound(room); done();
   });
 
-  socket.on('ready', () => {
+  on('ready', () => {
     if (!room || room.phase !== 'peek') return;
     me.ready = true;
     if (room.players.every(p => p.ready || !p.socketId)) beginPlay(room);
@@ -459,17 +465,21 @@ function setupClient(socket) {
     return true;
   };
 
-  socket.on('draw', ({ from }) => {
+  on('draw', ({ from }) => {
     if (!myTurn() || room.drawn || room.pending || snapWait()) return;
     if (from === 'discard') {
       if (!room.discard.length) return;
+      if (!me.hand.some(Boolean)) return fail('You have no cards to swap with — draw from the deck');
       room.drawn = room.discard.pop();
-      resetSnap(room); // a new card is now on top
+      // The card underneath already had its snap chance: no second chance
+      resetSnap(room);
+      if (room.discard.length) room.snap = { by: null, count: 0, closed: true };
       room.drawnFrom = 'discard';
       for (const p of room.players) if (p.bot) p.bot.known.add(room.drawn.id); // everyone saw it
       log(room, `${me.name} took the ${label(room.drawn)} from the discard pile.`);
     } else {
       room.drawn = drawFromDeck(room);
+      if (!room.drawn) return fail('No cards left to draw');
       room.drawnFrom = 'deck';
       log(room, `${me.name} drew from the deck.`);
     }
@@ -477,8 +487,9 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('swap', ({ slot }) => {
+  on('swap', ({ slot }) => {
     if (!myTurn() || !room.drawn || room.pending || snapWait()) return;
+    if (!okSlot(me.hand, slot)) return;
     const old = me.hand[slot];
     if (!old) return;
     anim(room, { type: 'swap', pid: me.id, slot, card: room.drawnFrom === 'discard' ? room.drawn : null, old });
@@ -497,7 +508,7 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('discardDrawn', () => {
+  on('discardDrawn', () => {
     if (!myTurn() || !room.drawn || room.pending || snapWait()) return;
     if (room.drawnFrom !== 'deck') return fail('A card taken from the discard pile must be swapped in');
     const c = room.drawn;
@@ -512,16 +523,16 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('skipPower', () => {
+  on('skipPower', () => {
     if (!myTurn() || !room.pending || snapWait()) return;
     log(room, `${me.name} skipped the power.`);
     endTurn(room); done();
   });
 
-  socket.on('usePower', ({ own, opp }) => {
+  on('usePower', ({ own, opp }) => {
     if (!myTurn() || !room.pending || room.pending.step === 'decide' || snapWait()) return;
     const t = room.pending.type;
-    const ownOk = own != null && !!me.hand[own];
+    const ownOk = okSlot(me.hand, own) && !!me.hand[own];
     // Once you use a power you can't snap the card that gave it to you
     const markUsed = () => { room.noSnap = me.id; };
     if (t === 'peek') {
@@ -570,7 +581,7 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('kingDecide', ({ swap }) => {
+  on('kingDecide', ({ swap }) => {
     if (!myTurn() || !room.pending || room.pending.step !== 'decide' || snapWait()) return;
     const { own, opp } = room.pending;
     const target = validOpp(room, me, opp);
@@ -590,7 +601,7 @@ function setupClient(socket) {
 
   // Call Caboo AFTER playing your turn, while others are playing. Everyone else
   // finishes their turns, and the round ends when play comes back to you.
-  socket.on('cabo', () => {
+  on('cabo', () => {
     if (!room || room.phase !== 'play' || room.caboCaller != null) return;
     const why = caboBlocked(room, me);
     if (why) return fail(why);
@@ -602,7 +613,7 @@ function setupClient(socket) {
   // Snap any card (yours or an opponent's) matching the top discard's rank.
   // Snapping an opponent's card: it's discarded and you give them one of yours.
   // Hit the Snap button: first player claims the snap for the current top card
-  socket.on('snapStart', () => {
+  on('snapStart', () => {
     if (!room || room.phase !== 'play' || !room.discard.length) return;
     if (idx(room, me) === room.caboCaller) return fail('Your hand is locked after calling Caboo');
     if (room.snap) {
@@ -611,6 +622,7 @@ function setupClient(socket) {
         : `${p ? p.name : 'Someone'} hit Snap first!`);
     }
     if (room.noSnap === me.id) return fail("You used this card's power — you can't snap it");
+    if (myTurn() && room.drawn && room.drawnFrom === 'discard') return fail('Swap in the card you took first');
     const s = { by: me.id, count: 0, closed: false };
     // Snapping while your own power is waiting: the power is lost
     if (myTurn() && room.pending) {
@@ -626,7 +638,7 @@ function setupClient(socket) {
   });
 
   // Finish snapping (only after at least one correct snap)
-  socket.on('snapDone', () => {
+  on('snapDone', () => {
     if (!room || !snapping(room) || room.snap.by !== me.id) return;
     if (room.snap.count < 1) return fail('You must snap at least one card');
     if (me.mustGive) return fail('Give a card to your opponent first');
@@ -635,13 +647,14 @@ function setupClient(socket) {
     done();
   });
 
-  socket.on('snap', ({ pid, slot }) => {
+  on('snap', ({ pid, slot }) => {
     if (!room || room.phase !== 'play') return;
     if (!snapping(room) || room.snap.by !== me.id) return fail('Hit Snap first');
     if (me.mustGive) return fail('Give a card to your opponent first');
     const target = pid && pid !== me.id ? room.players.find(p => p.id === pid) : me;
     if (!target) return;
     if (target !== me && idx(room, target) === room.caboCaller) return fail('That hand is locked (Caboo called)');
+    if (!okSlot(target.hand, slot)) return;
     const card = target.hand[slot];
     const top = room.discard[room.discard.length - 1];
     if (!card || !top) return;
@@ -664,36 +677,37 @@ function setupClient(socket) {
       }
     } else {
       // Wrong snap: the card stays where it is, snapper takes a penalty card
-      me.hand.push(drawFromDeck(room));
-      mark(room, me.id, me.hand.length - 1);
+      const pen = drawFromDeck(room);
+      if (pen) { me.hand.push(pen); mark(room, me.id, me.hand.length - 1); }
+      const pTxt = pen ? `takes a penalty card (slot ${slotName(me.hand.length - 1)})` : 'no cards left for a penalty';
       log(room, target === me
-        ? `❌ ${me.name} snapped wrong (${label(card)}) and takes a penalty card (slot ${slotName(me.hand.length - 1)}).`
-        : `❌ ${me.name} snapped ${target.name}'s card wrong (${label(card)}) and takes a penalty card (slot ${slotName(me.hand.length - 1)}).`);
+        ? `❌ ${me.name} snapped wrong (${label(card)}) and ${pTxt}.`
+        : `❌ ${me.name} snapped ${target.name}'s card wrong (${label(card)}) and ${pTxt}.`);
       closeSnap(room); // a wrong snap ends your snap
     }
     done();
   });
 
   // Looker pressed "Done — flip back": remove their stamps
-  socket.on('doneLooking', () => {
+  on('doneLooking', () => {
     if (!room || !room.looks) return;
     const before = room.looks.length;
     room.looks = room.looks.filter(l => l.by !== me.id);
     if (room.looks.length !== before) done();
   });
 
-  socket.on('give', ({ slot }) => {
-    if (!room || room.phase !== 'play' || !me.mustGive || !me.hand[slot]) return;
+  on('give', ({ slot }) => {
+    if (!room || room.phase !== 'play' || !me.mustGive || !okSlot(me.hand, slot) || !me.hand[slot]) return;
     giveCard(room, me, slot);
     done();
   });
 
-  socket.on('nextRound', () => {
+  on('nextRound', () => {
     if (!room || me.id !== room.hostId || room.phase !== 'roundEnd') return;
     startRound(room); done();
   });
 
-  socket.on('newGame', () => {
+  on('newGame', () => {
     if (!room || me.id !== room.hostId || room.phase !== 'gameOver') return;
     room.round = 0;
     for (const p of room.players) p.score = 0;
@@ -701,7 +715,7 @@ function setupClient(socket) {
   });
 
   // Host can restart the whole game at any point after it has started
-  socket.on('restart', () => {
+  on('restart', () => {
     if (!room || me.id !== room.hostId || room.phase === 'lobby') return;
     room.round = 0;
     room.log = [];
@@ -730,7 +744,6 @@ function setupClient(socket) {
       if (other) room.hostId = other.id;
     }
     if (room.looks) room.looks = room.looks.filter(l => l.by !== me.id);
-    if (room.caboArmed === me.id) room.caboArmed = null;
     // A snapper who leaves ends their snap
     if (room.snap && room.snap.by === me.id && !room.snap.closed) {
       me.mustGive = null;
@@ -739,6 +752,7 @@ function setupClient(socket) {
     // If the disconnected player was holding up the turn, move on
     if (room.phase === 'play' && room.players[room.turn] === me && room.caboCaller !== room.turn) {
       if (room.drawn) {
+        if (snapping(room)) snapTimeout(room, room.snap); // settle the other player's snap first
         room.discard.push(room.drawn);
         resetSnap(room);
       }

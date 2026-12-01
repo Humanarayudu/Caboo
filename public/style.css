@@ -8,9 +8,10 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
   background: var(--bg) radial-gradient(circle at 20px 20px, rgba(255,255,255,.05) 2px, transparent 3px) 0 0 / 40px 40px;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 .hidden { display: none !important; }
-.screen { min-height: 100%; display: flex; flex-direction: column; align-items: center; }
+.screen { min-height: 100%; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; }
 #home { justify-content: center; padding: 16px; }
 .panel { background: var(--panel); border-radius: 18px; padding: 24px; width: 100%; max-width: 760px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
 .logo { font-weight: 900; font-size: 44px; letter-spacing: 2px; text-align: center; font-family: Impact, "Arial Black", sans-serif; }
@@ -129,14 +130,9 @@ input:focus { outline: 2px solid var(--blue); }
 .caboBtn.armed { background: #ff3b30; color: #fff; animation: shake .4s; }
 /* One-line latest action */
 .lastMove { text-align: center; font-size: 12px; opacity: .8; min-height: 16px; margin: 2px 0 4px; }
-/* Card powers panel (replaces the log) */
-.powers { font-size: 12px; background: rgba(0,0,0,.25); border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
-.powersTitle { font-weight: 700; margin-bottom: 3px; }
-.powersTitle small { font-weight: 400; opacity: .7; }
-.pw { display: flex; gap: 8px; padding: 1px 0; }
-.pw b { min-width: 44px; color: var(--gold); }
-.pwVals { margin-top: 4px; opacity: .8; }
-.pwVals .red { color: #ff8a80; }
+/* One line at the bottom when a power card is discarded */
+.powerHint { text-align: center; font-size: 13px; font-weight: 600; background: rgba(0,0,0,.3); border: 1px solid rgba(255,204,51,.5);
+  color: #ffe08a; border-radius: 20px; padding: 6px 12px; margin: 4px auto 0; max-width: 100%; }
 /* Last moved card(s): glow until the next player's turn ends */
 .card.moved { box-shadow: 0 0 0 3px #00e5ff, 0 0 14px 2px rgba(0,229,255,.8); }
 .card.empty.moved { border-color: #00e5ff; }
@@ -183,4 +179,27 @@ input:focus { outline: 2px solid var(--blue); }
 }
 @media (max-width: 520px) {
   .snapPile .snap { width: 82px; min-height: 70px; font-size: 14px; }
+  #table { padding: 6px; gap: 6px; }
+  .bar { padding: 6px 8px; }
+  .center { gap: 12px; }
+}
+/* very small phones */
+@media (max-width: 360px) {
+  .card { width: 30px; height: 43px; font-size: 11px; }
+  .hand.big .card, .mydrawn .card { width: 50px; height: 71px; font-size: 17px; }
+  .pile .card { width: 44px; height: 62px; font-size: 14px; }
+  .snapPile .snap { width: 70px; min-height: 62px; font-size: 13px; }
+  .roomcode { font-size: 13px; }
+}
+/* phones held sideways: tighten vertical space */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hand.big .card, .mydrawn .card { width: 48px; height: 68px; font-size: 16px; }
+  .pile .card { width: 46px; height: 64px; }
+  .snapPile .snap { min-height: 64px; }
+  .center { margin: 2px 0; }
+  .status { font-size: 14px; min-height: 18px; }
+}
+/* honour "reduce motion" settings */
+@media (prefers-reduced-motion: reduce) {
+  .smash, .smashBurst, .smashText, .smashSub, .card.flipIn, .caboBtn.armed { animation: none !important; }
 }
